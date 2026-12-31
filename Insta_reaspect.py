@@ -1,7 +1,27 @@
-from PIL import Image
+from PIL import Image, ImageCms
+import io
 import os
 import tkinter as tk
 from tkinter import filedialog
+
+def convert_to_srgb(img):
+    """
+    Display P3 などの写真を、見た目の色を保ったまま sRGB に変換する。
+    戻り値は (画像, 保存時に埋め込む ICC プロファイル)。
+    """
+    icc = img.info.get("icc_profile")
+    if not icc or img.mode != "RGB":
+        return img, icc
+
+    try:
+        src = ImageCms.ImageCmsProfile(io.BytesIO(icc))
+        dst = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB"))
+        converted = ImageCms.profileToProfile(img, src, dst, outputMode="RGB")
+        return converted, dst.tobytes()
+    except ImageCms.PyCMSError as e:
+        print(f"注意: 色の変換ができなかったため、元の色情報のまま保存します。 {e}")
+        return img, icc
+
 
 def add_padding_to_5_4(input_path, output_path):
     """
@@ -16,6 +36,9 @@ def add_padding_to_5_4(input_path, output_path):
     except Exception as e:
         print(f"エラー: 画像を開けませんでした。 {e}")
         return
+
+    # 色味が変わらないように sRGB にそろえる
+    img, icc_profile = convert_to_srgb(img)
 
     w_in, h_in = img.size
     print(f"元画像サイズ (幅x高): {w_in} x {h_in}")
@@ -47,7 +70,7 @@ def add_padding_to_5_4(input_path, output_path):
     else:
         # 既に 5:4
         print("画像は既に 5:4 です。コピーを保存します。")
-        img.save(output_path)
+        img.save(output_path, icc_profile=icc_profile, quality=95)
         print(f"画像を '{output_path}' に保存しました。")
         return
 
@@ -58,7 +81,7 @@ def add_padding_to_5_4(input_path, output_path):
     new_img.paste(img, paste_pos)
     
     # 保存
-    new_img.save(output_path)
+    new_img.save(output_path, icc_profile=icc_profile, quality=95)
     print(f"新画像サイズ (幅x高): {new_size[0]} x {new_size[1]}")
     print(f"5:4 に変換した画像を '{output_path}' に保存しました。")
 
